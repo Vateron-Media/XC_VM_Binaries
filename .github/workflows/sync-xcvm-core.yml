@@ -101,20 +101,13 @@ jobs:
           echo "Staged:"; ls -l "$DEST"
 
       - name: Stamp versions.json
+        env:
+          VER: ${{ steps.stage.outputs.ver }}
         run: |
           set -euo pipefail
-          VER='${{ steps.stage.outputs.ver }}'
-          # Update ONLY the "version" line inside the "xcvm_extention" block, leaving the
-          # rest of versions.json (formatting, mirror lists)
-          # byte-for-byte untouched.
-          awk -v ver="$VER" '
-            /"xcvm_extention"[[:space:]]*:/ { inblk=1 }
-            inblk && /"version"[[:space:]]*:/ {
-              sub(/"version"[[:space:]]*:[[:space:]]*"[^"]*"/, "\"version\": \"" ver "\"")
-              inblk=0
-            }
-            { print }
-          ' versions.json > versions.json.tmp && mv versions.json.tmp versions.json
+          jq --arg ver "$VER" '.xcvm_extention |= (.version = $ver | .curent_version = $ver)' \
+            versions.json > versions.json.tmp
+          mv versions.json.tmp versions.json
           grep -A3 '"xcvm_extention"' versions.json
 
       - name: Commit if changed

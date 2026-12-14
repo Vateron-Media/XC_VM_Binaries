@@ -153,11 +153,26 @@ out/
 All dependency versions are defined in a single `versions.json` file at the project root.
 Build scripts read versions from this file at startup — no hardcoded versions in build scripts.
 
-**Automatic updates**: A GitHub Actions workflow (`check-versions.yml`) runs weekly and:
+**Automatic updates**: The `Check versions and publish binaries` workflow checks upstream versions
+weekly or when run manually. It also runs on pushes that change build inputs on `main`.
 
-1. Checks upstream releases for all components (nginx, openssl, zlib, pcre2, php, flv-module, libssh2)
-2. Updates `versions.json` if newer versions are found
-3. Creates an auto-commit with the diff
+1. Commits discovered dependency updates and compares the build inputs with the latest published release.
+2. Rebuilds the affected components for each distribution and reuses verified files from the previous release.
+3. Publishes all six distribution archives with `hashes.md5` and release notes listing the version changes and rebuilt components.
+4. Copies each published package's `version` from the release's tagged source into that package's
+   `curent_version` on `main` after publishing succeeds.
+
+`version` selects the next build input. `curent_version` records the package version in the published
+archives. The first automated release populates these fields from its build inputs. Entries for
+unversioned or unused sources keep `null`. The Rust extension sync records `xcvm_extention.curent_version`
+when it imports the extension's separately published release.
+
+Both Nginx binaries share the pinned Nginx, OpenSSL and PCRE sources. They also share the pinned zlib
+on Debian and Ubuntu. On Rocky Linux, `nginx_rtmp` uses the distribution's zlib. The HTTP-FLV module
+affects `nginx_rtmp`. PHP, PHP-FPM, PECL extensions and ionCube are rebuilt together. The `network`
+helper has its own build. A change to a distribution's build recipe rebuilds its complete archive.
+The first automated release builds a complete baseline for later selective rebuilds.
+For `network.py` and ionCube, configure a new source URL in `versions.json` to trigger a rebuild when the upstream file changes.
 
 **Manual check**:
 
@@ -272,7 +287,8 @@ Each archive contains a ready-made hierarchy:
 bin/
 ├── nginx/
 ├── nginx_rtmp/
-└── php/
+├── php/
+└── network
 ```
 
 The archive is completely self-contained and ready for deployment.

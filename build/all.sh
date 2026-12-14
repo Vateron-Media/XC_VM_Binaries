@@ -7,6 +7,8 @@
 
 set -e  # Exit if any command fails
 
+source "$(dirname "${BASH_SOURCE[0]}")/components.sh"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -257,6 +259,12 @@ download_nginx_deps() {
     log "Downloading NGINX dependencies..."
     cd "$BUILD_DIR"
 
+    if [[ ! -d "nginx-${V_NGINX}" ]]; then
+        download_json nginx "nginx-${V_NGINX}.tar.gz" "$V_NGINX" \
+            || error "Error downloading NGINX"
+        tar -xzf nginx-${V_NGINX}.tar.gz
+    fi
+
     # OpenSSL
     if [[ ! -d "openssl-${V_OPENSSL}" ]]; then
         download_json openssl "openssl-${V_OPENSSL}.tar.gz" "$V_OPENSSL"
@@ -405,16 +413,7 @@ download_nginx_modules() {
 # Function to compile standard NGINX
 build_nginx() {
     log "Compiling standard NGINX..."
-    cd "$BUILD_DIR"
-
-    # Download NGINX (with mirrors — nginx.org can be slow)
-    if [[ ! -d "nginx-${V_NGINX}" ]]; then
-        download_json nginx "nginx-${V_NGINX}.tar.gz" "$V_NGINX" \
-            || error "Error downloading NGINX"
-        tar -xzf nginx-${V_NGINX}.tar.gz
-    fi
-
-    cd nginx-${V_NGINX}
+    cd "$BUILD_DIR/nginx-${V_NGINX}"
 
     # Configure compilation
     log "Configuring NGINX..."
@@ -464,7 +463,7 @@ build_nginx_rtmp() {
     cd "$BUILD_DIR/nginx-${V_NGINX}"
 
     # Clean previous configuration
-    make clean || true
+    [[ ! -f Makefile ]] || make clean || true
 
     # nginx 1.31.8 removed the win32 IOCP module and its NGX_USE_IOCP_EVENT flag,
     # which nginx-http-flv-module still tests. IOCP never applies on Linux, so 0 is exact.
@@ -989,27 +988,29 @@ main() {
     # Build dependencies are preinstalled in the image (build/deps_debian.sh)
     setup_directories
 
-    # Download dependencies and modules
-    download_nginx_deps
-    build_openssl
-    download_nginx_modules
-
-    # Compilation of applications
-    build_nginx
-    build_nginx_rtmp
-    build_php
-
-    # ionCube Loader first (must precede any Zend/PHP extensions in php.ini)
-    install_ioncube_loader
-
-    # Zend OPcache next (after ionCube so the loader stays first in php.ini)
-    enable_opcache
-
-    # Extensions and additional binary
-    build_libssh2
-    install_php_extensions
-    verify_php_extensions
-    build_network_binary
+    if builds_component nginx || builds_component nginx_rtmp; then
+        download_nginx_deps
+        build_openssl
+    fi
+    if builds_component nginx; then
+        build_nginx
+    fi
+    if builds_component nginx_rtmp; then
+        download_nginx_modules
+        build_nginx_rtmp
+    fi
+    if builds_component php; then
+        build_php
+        # ionCube must precede any Zend/PHP extensions in php.ini.
+        install_ioncube_loader
+        enable_opcache
+        build_libssh2
+        install_php_extensions
+        verify_php_extensions
+    fi
+    if builds_component network; then
+        build_network_binary
+    fi
 
     # Cleanup and summary
     cleanup

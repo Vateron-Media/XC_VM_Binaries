@@ -25,12 +25,34 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
+source /build/components.sh
+BIN_DIR="/home/xc_vm"
+if [[ -n "${BUILD_COMPONENTS:-}" ]]; then
+    read -r -a selected <<< "$BUILD_COMPONENTS"
+    for component in "${selected[@]}"; do
+        case "$component" in
+            nginx|nginx_rtmp|php|network) ;;
+            *) echo "ERROR: Unknown component: $component" >&2; exit 1 ;;
+        esac
+    done
+
+    previous_paths=()
+    for component in "${COMPONENTS[@]}"; do
+        if ! builds_component "$component"; then
+            previous_paths+=("./bin/$component")
+        fi
+    done
+    if (( ${#previous_paths[@]} > 0 )); then
+        mkdir -p "$BIN_DIR"
+        tar -xzf /build/previous.tar.gz -C "$BIN_DIR" -- "${previous_paths[@]}"
+    fi
+fi
+
 echo "=== BUILD START: $TARGET ==="
 bash "$SCRIPT" "$@"
 
 echo "=== TESTING BINARIES ==="
 
-BIN_DIR="/home/xc_vm"
 TESTS_PASSED=0
 TESTS_FAILED=0
 
@@ -160,6 +182,13 @@ else
     test_fail "php code execution failed"
 fi
 
+# Network helper is shipped together with the runtime binaries.
+if [[ -x "$BIN_DIR/bin/network" ]]; then
+    test_pass "network binary exists and is executable"
+else
+    test_fail "network binary missing or not executable"
+fi
+
 # The private PHP extension (xcvm_core) is not built or bundled here — it ships from
 # the XC_VM_CoreExtention repo and is delivered separately, so there is nothing to test.
 
@@ -234,15 +263,13 @@ rm -rf "$BIN_DIR/bin/php/lib/php/test" 2>/dev/null || true
 
 rm -f  "$BIN_DIR/bin/network.py"       2>/dev/null || true
 
-# --- Remove old archive if exists ---
-if [[ -f "$OUT_DIR/$ARCHIVE_NAME" ]]; then
-    echo "Old archive found, removing..."
-    rm -f "$OUT_DIR/$ARCHIVE_NAME"
-fi
-
 # --- Create archive ---
 echo "Creating archive $ARCHIVE_NAME..."
-tar -C "$BIN_DIR" -czf "$OUT_DIR/$ARCHIVE_NAME" .
+archive_tmp=$(mktemp "$OUT_DIR/$ARCHIVE_NAME.XXXXXX")
+trap 'rm -f "$archive_tmp"' EXIT
+tar -C "$BIN_DIR" -czf "$archive_tmp" .
+chmod 0644 "$archive_tmp"
+mv -f "$archive_tmp" "$OUT_DIR/$ARCHIVE_NAME"
 echo "✓ Archive created at $OUT_DIR/$ARCHIVE_NAME"
 
 echo "=== BUILD DONE: $TARGET ==="

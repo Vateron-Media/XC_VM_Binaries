@@ -1,47 +1,210 @@
-name: Check for version updates
+name: Check versions and publish binaries
 
 on:
   schedule:
-    # Every Monday at 08:00 UTC
     - cron: '0 8 * * 1'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - versions.json
+      - build_all.sh
+      - build/**
+      - docker/**
+      - .github/scripts/**
+      - .github/workflows/check-versions.yml
+
+concurrency:
+  group: publish-runtime-binaries
+  cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  check-versions:
+  plan:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      sha: ${{ steps.plan.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
-      - name: Install jq
-        run: sudo apt-get update && sudo apt-get install -y jq
+      - name: Test release planning
+        run: python3 -B -m unittest discover -s .github/scripts
 
-      - name: Save current versions
-        run: cp versions.json versions.json.old
-
-      - name: Check for updates
-        run: ./check_versions.sh --apply
-
-      - name: Check for changes
-        id: diff
+      - name: Check and commit upstream version updates
+        if: github.event_name != 'push'
         run: |
-          if diff -q versions.json versions.json.old > /dev/null 2>&1; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "### Version updates detected" >> "$GITHUB_STEP_SUMMARY"
-            diff --unified versions.json.old versions.json >> "$GITHUB_STEP_SUMMARY" || true
+          ./check_versions.sh --apply
+          if ! git diff --quiet -- versions.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git add versions.json
+            git commit -m 'chore: update dependency versions [auto]'
+            git push origin HEAD:main
           fi
 
-      - name: Commit updated versions.json
-        if: steps.diff.outputs.changed == 'true'
+      - name: Compare with the published runtime release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add versions.json
-          git commit -m "chore: update dependency versions [auto]
+          gh api "repos/$GH_REPO/releases/latest" > "$RUNNER_TEMP/previous.json"
+          release=$(python3 .github/scripts/release_plan.py "$RUNNER_TEMP/previous.json")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          jq -r '.notes' <<< "$release" >> "$GITHUB_STEP_SUMMARY"
 
-          $(diff --unified versions.json.old versions.json || true)"
-          git push
+  build:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.release).changed
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.release).matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.components != ''
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download and verify the previous distribution archive
+        if: matrix.reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ fromJSON(needs.plan.outputs.release).previous }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          previous="$RUNNER_TEMP/previous"
+          mkdir -p "$previous"
+          gh release download "$PREVIOUS_TAG" --dir "$previous" \
+            --pattern "$TARGET.tar.gz" --pattern hashes.md5
+          (
+            cd "$previous"
+            awk -v file="$TARGET.tar.gz" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' \
+              hashes.md5 > archive.md5
+            md5sum --strict --check archive.md5
+          )
+          echo "BASE_ARCHIVE=$previous/$TARGET.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Build selected components or carry over the verified archive
+        env:
+          BUILD_COMPONENTS: ${{ matrix.components }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [[ -n "$BUILD_COMPONENTS" ]]; then
+            ./build_all.sh "${TARGET/_/}"
+          else
+            mkdir -p out
+            cp "$BASE_ARCHIVE" "out/$TARGET.tar.gz"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.target }}
+          path: out/${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_SHA: ${{ needs.plan.outputs.sha }}
+      RELEASE_PLAN: ${{ needs.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success'
+        with:
+          pattern: runtime-*
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+
+      - name: Publish the complete release
+        id: release
+        shell: bash
+        run: |
+          previous=$(jq -er '.previous' <<< "$RELEASE_PLAN")
+          date=$(TZ=Europe/Moscow date -d "@$(git show -s --format=%ct "$BUILD_SHA")" +%d%m%Y)
+          tag="$date-${BUILD_SHA:0:12}"
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+
+          if [[ "$latest" != "$previous" && "$latest" != "$tag" ]]; then
+            echo "::error::Latest release changed during the build ($previous → $latest)"
+            exit 1
+          fi
+          if [[ $(jq -r '.changed' <<< "$RELEASE_PLAN") == false || "$latest" == "$tag" ]]; then
+            echo "tag=$latest" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          cd "$RUNNER_TEMP/release-assets"
+          targets=$(jq -er '.matrix.include[].target' <<< "$RELEASE_PLAN")
+          mapfile -t targets <<< "$targets"
+          archives=()
+          for target in "${targets[@]}"; do
+            archive="$target.tar.gz"
+            tar -tzf "$archive" > /dev/null
+            archives+=("$archive")
+          done
+          md5sum "${archives[@]}" > hashes.md5
+          jq -r '.notes' <<< "$RELEASE_PLAN" > "$RUNNER_TEMP/release-notes.md"
+
+          if release=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            jq -e --arg sha "$BUILD_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" > /dev/null
+          else
+            gh release create "$tag" --target "$BUILD_SHA" --title "$tag" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --draft
+          fi
+          gh release upload "$tag" "${archives[@]}" hashes.md5 --clobber
+          gh release edit "$tag" --draft=false --latest
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Record published package versions
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+          published=$(git show FETCH_HEAD:versions.json | python3 .github/scripts/release_plan.py --published-versions)
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin refs/heads/main
+            git checkout --detach FETCH_HEAD
+            jq --argjson published "$published" '
+              reduce ($published | to_entries[]) as $package (.;
+                if has($package.key) then .[$package.key].curent_version = $package.value else . end
+              )
+            ' versions.json > versions.json.tmp
+            mv versions.json.tmp versions.json
+            if git diff --quiet -- versions.json; then
+              exit 0
+            fi
+            git add versions.json
+            git commit -m "chore: record binaries release $RELEASE_TAG [auto]"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          exit 1

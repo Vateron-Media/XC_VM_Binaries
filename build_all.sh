@@ -158,16 +158,23 @@ build() {
     local target=$3
     local dockerfile=$4
     local logfile="$LOG_DIR/${target}.log"
+    local build_args=() mounts=()
 
-    if [ -f "$OUT_DIR/${target}.tar.gz" ]; then
+    if [[ -z "${BUILD_COMPONENTS:-}" && -f "$OUT_DIR/${target}.tar.gz" ]]; then
         echo ">>> SKIP: $target (archive already exists in out/)"
         return 0
+    fi
+    if [[ -n "$base" ]]; then
+        build_args=(--build-arg "BASE_IMAGE=$base")
+    fi
+    if [[ -n "${BASE_ARCHIVE:-}" ]]; then
+        mounts=(--mount "type=bind,src=$BASE_ARCHIVE,dst=/build/previous.tar.gz,readonly")
     fi
 
     echo ">>> IMAGE: $name (log: $logfile)"
 
     docker build \
-        --build-arg BASE_IMAGE="$base" \
+        "${build_args[@]}" \
         -t "xcvm-builder:$name" \
         -f "$dockerfile" \
         "$ROOT_DIR" 2>&1 | tee "$logfile"
@@ -176,6 +183,8 @@ build() {
 
     docker run --rm \
         -e TARGET="$target" \
+        -e BUILD_COMPONENTS \
+        "${mounts[@]}" \
         -v "$OUT_DIR:/build/out" \
         -v "$DOWNLOADS_DIR:/build/downloads:ro" \
         -v "xcvm-ccache-$target:/ccache" \
@@ -199,30 +208,7 @@ build_ubuntu() {
 }
 
 build_rocky() {
-    local logfile="$LOG_DIR/rocky_9.log"
-
-    if [ -f "$OUT_DIR/rocky_9.tar.gz" ]; then
-        echo ">>> SKIP: rocky_9 (archive already exists in out/)"
-        return 0
-    fi
-
-    echo ">>> IMAGE: rocky9 (log: $logfile)"
-
-    docker build \
-        -t xcvm-builder:rocky9 \
-        -f "$DOCKER_DIR/rocky/Dockerfile" \
-        "$ROOT_DIR" 2>&1 | tee "$logfile"
-
-    echo ">>> BUILD: rocky_9"
-
-    docker run --rm \
-        -e TARGET=rocky_9 \
-        -v "$OUT_DIR:/build/out" \
-        -v "$DOWNLOADS_DIR:/build/downloads:ro" \
-        -v xcvm-ccache-rocky_9:/ccache \
-        xcvm-builder:rocky9 2>&1 | tee -a "$logfile"
-
-    echo ">>> Log saved: $logfile"
+    build rocky9 "" rocky_9 "$DOCKER_DIR/rocky/Dockerfile"
 }
 
 # ----------------------
@@ -230,7 +216,9 @@ build_rocky() {
 # ----------------------
 case "$1" in
     ""|all|debian|debian12|debian13|ubuntu|ubuntu20|ubuntu22|ubuntu24|rocky|rocky9)
-        download_deps
+        if [[ -z "${BUILD_COMPONENTS:-}" ]]; then
+            download_deps
+        fi
         ;;
 esac
 

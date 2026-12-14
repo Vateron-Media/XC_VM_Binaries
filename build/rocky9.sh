@@ -6,6 +6,8 @@
 
 set -e
 
+source "$(dirname "${BASH_SOURCE[0]}")/components.sh"
+
 # Colores
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 
@@ -22,7 +24,6 @@ V_ZLIB=""
 V_PCRE=""
 V_PHP=""
 V_FLV_MODULE=""
-V_RTMP=""
 V_LIBSSH2=""
 
 # Load versions from versions.json
@@ -43,16 +44,15 @@ load_versions() {
     V_PCRE=$(_json_ver pcre "$vfile")
     V_PHP=$(_json_ver php "$vfile")
     V_FLV_MODULE=$(_json_ver nginx_http_flv_module "$vfile")
-    V_RTMP=$(_json_ver nginx_rtmp_module "$vfile")
     V_LIBSSH2=$(_json_ver libssh2 "$vfile")
 
-    for var in V_NGINX V_OPENSSL V_ZLIB V_PCRE V_PHP V_FLV_MODULE V_RTMP V_LIBSSH2; do
+    for var in V_NGINX V_OPENSSL V_ZLIB V_PCRE V_PHP V_FLV_MODULE V_LIBSSH2; do
         if [[ -z "${!var}" ]]; then
             error "Failed to parse $var from versions.json"
         fi
     done
 
-    log "Loaded versions: nginx=$V_NGINX openssl=$V_OPENSSL zlib=$V_ZLIB pcre=$V_PCRE php=$V_PHP flv=$V_FLV_MODULE rtmp=$V_RTMP libssh2=$V_LIBSSH2"
+    log "Loaded versions: nginx=$V_NGINX openssl=$V_OPENSSL zlib=$V_ZLIB pcre=$V_PCRE php=$V_PHP flv=$V_FLV_MODULE libssh2=$V_LIBSSH2"
 }
 
 # Logging
@@ -136,6 +136,12 @@ download_nginx_deps() {
     log "Descargando dependencias NGINX..."
     cd "$BUILD_DIR"
 
+    if [[ ! -d "nginx-${V_NGINX}" ]]; then
+        fetch_json nginx "nginx-${V_NGINX}.tar.gz" "$V_NGINX" \
+            || error "Error downloading NGINX"
+        tar -xzf nginx-${V_NGINX}.tar.gz
+    fi
+
     if [[ ! -d "openssl-${V_OPENSSL}" ]]; then
         log "Descargando OpenSSL ${V_OPENSSL}..."
         fetch_json openssl "openssl-${V_OPENSSL}.tar.gz" "$V_OPENSSL" \
@@ -143,7 +149,7 @@ download_nginx_deps() {
         tar -xzf openssl-${V_OPENSSL}.tar.gz
     fi
 
-    if [[ ! -d "zlib-${V_ZLIB}" ]]; then
+    if builds_component nginx && [[ ! -d "zlib-${V_ZLIB}" ]]; then
         log "Descargando Zlib ${V_ZLIB}..."
         fetch_json zlib "zlib-${V_ZLIB}.tar.gz" "$V_ZLIB" \
             || error "Failed to download Zlib ${V_ZLIB}"
@@ -170,11 +176,6 @@ download_nginx_modules() {
         unzip -q nginx-http-flv-module-${V_FLV_MODULE}.zip
     fi
 
-    if [[ ! -d "nginx-rtmp-module-${V_RTMP}" ]]; then
-        fetch_json nginx_rtmp_module "nginx-rtmp-module-${V_RTMP}.tar.gz" "$V_RTMP" \
-            || error "Error downloading RTMP module"
-        tar -xzf nginx-rtmp-module-${V_RTMP}.tar.gz
-    fi
     log "Módulos NGINX descargados"
 }
 
@@ -207,14 +208,7 @@ _check_nginx_openssl() {
 # NGINX estándar
 build_nginx() {
     log "Compilando NGINX estándar..."
-    cd "$BUILD_DIR"
-
-    [[ -d nginx-${V_NGINX} ]] || {
-        fetch_json nginx "nginx-${V_NGINX}.tar.gz" "$V_NGINX" \
-            || error "Error downloading NGINX"
-        tar -xzf nginx-${V_NGINX}.tar.gz
-    }
-    cd nginx-${V_NGINX}
+    cd "$BUILD_DIR/nginx-${V_NGINX}"
 
     ./configure \
         --prefix="$XC_VM_DIR/bin/nginx" \
@@ -248,7 +242,7 @@ build_nginx() {
 build_nginx_rtmp() {
     log "Compilando NGINX con RTMP..."
     cd "$BUILD_DIR/nginx-${V_NGINX}"
-    make clean || true
+    [[ ! -f Makefile ]] || make clean || true
 
     # nginx 1.31.8 removed the win32 IOCP module and its NGX_USE_IOCP_EVENT flag,
     # which nginx-http-flv-module still tests. IOCP never applies on Linux, so 0 is exact.
@@ -661,19 +655,28 @@ main() {
     # Build dependencies are preinstalled in the image (build/deps_rocky9.sh)
     setup_directories
 
-    download_nginx_deps
-    build_openssl
-    download_nginx_modules
-
-    build_nginx
-    build_nginx_rtmp
-    build_php
-    install_ioncube_loader
-    enable_opcache
-    build_libssh2
-    install_php_extensions
-    verify_php_extensions
-    build_network_binary
+    if builds_component nginx || builds_component nginx_rtmp; then
+        download_nginx_deps
+        build_openssl
+    fi
+    if builds_component nginx; then
+        build_nginx
+    fi
+    if builds_component nginx_rtmp; then
+        download_nginx_modules
+        build_nginx_rtmp
+    fi
+    if builds_component php; then
+        build_php
+        install_ioncube_loader
+        enable_opcache
+        build_libssh2
+        install_php_extensions
+        verify_php_extensions
+    fi
+    if builds_component network; then
+        build_network_binary
+    fi
 
     # Free temp build directory
     rm -rf "$BUILD_DIR" 2>/dev/null || true
