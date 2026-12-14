@@ -3,7 +3,7 @@
   "_updated": "2026-12-07",
   "nginx": {
     "version": "1.31.10",
-    "curent_version": null,
+    "curent_version": "1.31.10",
     "url": [
       "https://nginx.org/download/nginx-{VERSION}.tar.gz",
       "https://github.com/nginx/nginx/releases/download/release-{VERSION}/nginx-{VERSION}.tar.gz"
@@ -11,14 +11,14 @@
   },
   "openssl": {
     "version": "3.5.10",
-    "curent_version": null,
+    "curent_version": "3.5.10",
     "url": [
       "https://github.com/openssl/openssl/releases/download/openssl-{VERSION}/openssl-{VERSION}.tar.gz"
     ]
   },
   "zlib": {
     "version": "1.4",
-    "curent_version": null,
+    "curent_version": "1.4",
     "url": [
       "https://github.com/madler/zlib/releases/download/v{VERSION}/zlib-{VERSION}.tar.gz",
       "https://zlib.net/zlib-{VERSION}.tar.gz"
@@ -26,7 +26,7 @@
   },
   "pcre": {
     "version": "8.45",
-    "curent_version": null,
+    "curent_version": "8.45",
     "url": [
       "https://sourceforge.net/projects/pcre/files/pcre/{VERSION}/pcre-{VERSION}.tar.gz",
       "https://ftp.exim.org/pub/pcre/pcre-{VERSION}.tar.gz",
@@ -35,14 +35,14 @@
   },
   "pcre2": {
     "version": "10.49",
-    "curent_version": null,
+    "curent_version": "10.49",
     "url": [
       "https://github.com/PhilipHazel/pcre2/releases/download/pcre2-{VERSION}/pcre2-{VERSION}.tar.gz"
     ]
   },
   "libssh2": {
     "version": "1.11.1",
-    "curent_version": null,
+    "curent_version": "1.11.1",
     "url": [
       "https://libssh2.org/download/libssh2-{VERSION}.tar.gz",
       "https://github.com/libssh2/libssh2/releases/download/libssh2-{VERSION}/libssh2-{VERSION}.tar.gz"
@@ -50,42 +50,42 @@
   },
   "php": {
     "version": "8.3.37",
-    "curent_version": null,
+    "curent_version": "8.3.37",
     "url": [
       "https://www.php.net/distributions/php-{VERSION}.tar.gz"
     ]
   },
   "pecl_maxminddb": {
     "version": "1.15.0",
-    "curent_version": null,
+    "curent_version": "1.15.0",
     "url": [
       "https://pecl.php.net/get/maxminddb-{VERSION}.tgz"
     ]
   },
   "pecl_ssh2": {
     "version": "1.6.1",
-    "curent_version": null,
+    "curent_version": "1.6.1",
     "url": [
       "https://pecl.php.net/get/ssh2-{VERSION}.tgz"
     ]
   },
   "pecl_igbinary": {
     "version": "3.2.16",
-    "curent_version": null,
+    "curent_version": "3.2.16",
     "url": [
       "https://pecl.php.net/get/igbinary-{VERSION}.tgz"
     ]
   },
   "pecl_redis": {
     "version": "6.3.0",
-    "curent_version": null,
+    "curent_version": "6.3.0",
     "url": [
       "https://pecl.php.net/get/redis-{VERSION}.tgz"
     ]
   },
   "nginx_http_flv_module": {
     "version": "1.2.15",
-    "curent_version": null,
+    "curent_version": "1.2.15",
     "url": [
       "https://github.com/winshining/nginx-http-flv-module/archive/refs/tags/v{VERSION}.zip"
     ]
