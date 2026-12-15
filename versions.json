@@ -3,7 +3,7 @@
   "_updated": "2026-12-15",
   "nginx": {
     "version": "1.31.11",
-    "curent_version": "1.31.10",
+    "curent_version": "1.31.11",
     "url": [
       "https://nginx.org/download/nginx-{VERSION}.tar.gz",
       "https://github.com/nginx/nginx/releases/download/release-{VERSION}/nginx-{VERSION}.tar.gz"
