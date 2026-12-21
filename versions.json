@@ -35,7 +35,7 @@
   },
   "pcre2": {
     "version": "10.50",
-    "curent_version": "10.49",
+    "curent_version": "10.50",
     "url": [
       "https://github.com/PhilipHazel/pcre2/releases/download/pcre2-{VERSION}/pcre2-{VERSION}.tar.gz"
     ]
@@ -50,7 +50,7 @@
   },
   "php": {
     "version": "8.3.38",
-    "curent_version": "8.3.37",
+    "curent_version": "8.3.38",
     "url": [
       "https://www.php.net/distributions/php-{VERSION}.tar.gz"
     ]
