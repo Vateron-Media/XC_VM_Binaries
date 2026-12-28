@@ -78,7 +78,7 @@
   },
   "pecl_redis": {
     "version": "6.4.0",
-    "curent_version": "6.3.0",
+    "curent_version": "6.4.0",
     "url": [
       "https://pecl.php.net/get/redis-{VERSION}.tgz"
     ]
