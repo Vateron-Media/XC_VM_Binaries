@@ -1,6 +1,6 @@
 {
   "_comment": "Versions are auto-updated by check_versions.sh. URLs are editable here by hand — all build scripts read them, so download links can be changed without touching any script. Each 'url' is an ordered mirror list, tried in turn. Placeholders: {VERSION}, {ARCH}.",
-  "_updated": "2026-12-21",
+  "_updated": "2026-12-28",
   "nginx": {
     "version": "1.31.11",
     "curent_version": "1.31.11",
@@ -77,7 +77,7 @@
     ]
   },
   "pecl_redis": {
-    "version": "6.3.0",
+    "version": "6.4.0",
     "curent_version": "6.3.0",
     "url": [
       "https://pecl.php.net/get/redis-{VERSION}.tgz"
